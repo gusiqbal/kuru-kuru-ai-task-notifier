@@ -18,27 +18,35 @@
   @font-face { font-family: Fredoka; src: url(fredoka.woff2) format("woff2"); font-weight: 300 700; }
   * { box-sizing: border-box; }
   body { margin: 0; overflow: hidden; color: var(--ink); cursor: default; -webkit-user-select: none; user-select: none; }
-  main { display: grid; gap: 8px; width: 320px; padding: 8px; overflow: hidden auto; }
-  /* Room for the petals and the swing of a card. Only while one is up: an empty strip beside the rows would catch clicks meant for the app below. */
-  main:has(.ended) { width: 436px; padding-inline: 16px; }
-  ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  /* The padding leaves room for the petals and the swing of a card. */
+  main { display: grid; gap: 8px; width: 336px; padding: 8px 16px; overflow: hidden auto; }
+  main:has(.ended) { width: 436px; }
+  /* On the side of the nearest screen edge, which place() looks up. */
+  ul { display: grid; gap: 8px; justify-items: var(--side, right); margin: 0; padding: 0; list-style: none; }
+  /* A long name must not widen the column. */
+  main, ul { grid-template-columns: 100%; }
   ul:empty, [hidden] { display: none; }
   p { margin: 0; }
   h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 
   /* Corners and shadow in the proportions of a picture from the owner, 24% and 13% of the height. */
   .running .name, .waiting, #note, #usage, details { padding: 5px 10px; border-radius: 7px; background: var(--paper); box-shadow: 4px 4px var(--shade); }
-  li { position: relative; min-width: 0; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li { position: relative; width: 100%; }
+  .name, .waiting .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* Running tasks stay barely visible until the pointer or keyboard focus reaches the overlay. */
   .running .name, #note:not(.error), #usage, details { transition: opacity .25s; }
-  body:not(.awake, :has([open])) :is(.running .name, #note:not(.error), #usage, details) { opacity: var(--rest); }
+  /* The overlay stays barely visible until the pointer or keyboard focus reaches it. Until then a running task
+     is a logo: its card, folded up to the square end with the balls. */
+  body:not(.awake, :has([open])) {
+    :is(.running .name, #note:not(.error), #usage, details) { opacity: var(--rest); }
+    .running { width: 28px; color: transparent; }
+    .running .balls { scale: 1.35; }
+  }
   /* Set here and not on the root, where it can turn a see-through window opaque. */
   details { --rest: 0; color-scheme: light; }
   @media (prefers-contrast: more) { :root, details { --rest: 1; } }
-  /* The name carries the background, so that it fades and the balls beside it keep their colour. */
-  .running .name { padding-left: 34px; }
+  /* The name carries the background, so that it fades and the balls beside it keep their colour. Indented and not padded, or it could not fold. */
+  .running .name { padding-left: 0; text-indent: 30px; line-height: 18px; }
   .waiting { padding: 8px 10px 8px 34px; box-shadow: inset 0 0 0 2px var(--ink), 4px 4px var(--shade); }
 
   /* Two bars on one scale, so both limits compare at a glance. */
@@ -58,6 +66,7 @@
      They run while Claude works and stop where they are while it waits for you. Moving along the ring and
      across it, a quarter lap apart, adds up to a lap. Both only transform, so macOS moves the balls without a redraw. */
   .balls { position: absolute; z-index: 1; left: 9px; top: calc(50% - 9px); width: 18px; height: 18px; rotate: 43deg; }
+  .running .balls { left: 5px; }
   .balls i {
     position: absolute; inset: 7.25px; border-radius: 50%; background: var(--ball);
     animation: 1s cubic-bezier(.37, 0, .63, 1) infinite alternate; animation-name: along, across;
@@ -97,11 +106,17 @@
   main:has(.gone) #note { display: none; }
 
   @media (prefers-reduced-motion: no-preference) {
+    /* Cards come out one after another from the bottom up, each a little past its end and back, and fold up together. */
+    li { transition: width .25s ease-in-out, color .1s; }
+    .awake li { transition: width .4s cubic-bezier(.3, 1.3, .6, 1) calc(40ms * var(--nth)), color .2s calc(40ms * var(--nth) + .15s); }
+    .balls { transition: scale .25s; }
     .card { transition: transform .45s cubic-bezier(.5, -.5, .7, 1), opacity .35s .1s, visibility .45s; }
     .ended button { transition: transform .1s, box-shadow .1s; }
-    /* Popping up is not in the design, which shows the card once it is there. The picture ends at the edge of the card
-       and has a patch behind the button, so it bounces by stretching and not by jumping higher. */
-    .friend img { animation: bob 2.4s ease-in-out infinite, pop .5s ease-out .2s backwards; }
+    /* Coming out is not in the design, which shows the card once it is there. The card grows from the size and the place
+       of the task's logo, then the character pops up. The picture ends at the edge of the card and has a patch behind
+       the button, so it bounces by stretching and not by jumping higher. */
+    .ended { transform-origin: var(--side, right) var(--end, bottom); animation: out .45s cubic-bezier(.3, 1.3, .6, 1); }
+    .friend img { animation: bob 2.4s ease-in-out infinite, pop .5s ease-out .3s backwards; }
     .petals > * { animation: fall 2.8s ease-in-out infinite; }
     .still .friend img { animation-name: none, pop; }
     .still .petals > * { animation: none; }
@@ -110,6 +125,7 @@
     .balls i { animation-play-state: paused; }
     .fields .motion { visibility: hidden; }
   }
+  @keyframes out { from { opacity: 0; scale: .07 .17; } 25% { opacity: 1; } }
   @keyframes bob { 50% { transform: translateY(5px) rotate(-1.2deg); } }
   @keyframes fall { 50% { transform: translateY(5px) rotate(16deg); } }
   /* Moved inside its own frame: a picture that starts below the card would bring up a scroll bar. */
@@ -246,7 +262,7 @@
         const free = colours.find(c => !worn.includes(c)) ?? colours[worn.length % colours.length];
         li.style.setProperty('--ball', old?.style.getPropertyValue('--ball') ?? free);
         if (ended) li.querySelector('button').onclick = () => invoke('dismiss', { id: row.id });
-        old ? old.replaceWith(li) : $('tasks').append(li);
+        old ? old.replaceWith(li) : $('tasks').prepend(li); // The oldest task stands at the bottom and new ones go on top.
       }
       shown.delete(row.id);
       if (li.className !== look) li.className = look;
@@ -260,9 +276,28 @@
       li.classList.add('gone');
       setTimeout(() => li.remove(), 450);
     });
+    [...$('tasks').children].reverse().forEach((li, nth) => li.style.setProperty('--nth', nth));
     put($('note'), error ?? 'No Claude tasks running');
     $('note').classList.toggle('error', !!error);
     $('note').hidden = !error && rows.length > 0;
+    place();
+  }
+
+  // Tells the app how large the window has to be and which parts of it are there to be pointed at. A card that folds up
+  // counts as its square logo, and clicks beside that go to the app below. Learns the nearest screen edges in return.
+  let side = 'right';
+  async function place() {
+    const { width, height } = main.getBoundingClientRect();
+    // The width of the column and not of the card, which may still be on its way out.
+    const whole = $('usage').offsetWidth, folds = settled && !$('settings').open;
+    const parts = [...main.querySelectorAll('li:not(.gone), main > :not(h1, ul)')].map(el => {
+      const wide = folds && el.className === 'running' ? el.offsetHeight : whole;
+      return [el.offsetLeft + (side === 'right' ? el.offsetWidth - wide : 0), el.offsetTop - main.scrollTop, wide, el.offsetHeight];
+    });
+    const [nearest, end] = await invoke('fit', { width, height, parts });
+    document.body.style.setProperty('--side', nearest);
+    document.body.style.setProperty('--end', end);
+    if (nearest !== side) { side = nearest; place(); }
   }
 
   async function loadSounds() {
@@ -308,17 +343,18 @@
     document.body.classList.toggle('still', !$('motion').checked);
   })();
 
-  // Full contrast for the first seconds, so a fresh start shows where the overlay sits.
+  // Full contrast for the first seconds, so a fresh start shows where the overlay sits, and for anyone on the keyboard.
+  // Asked here and not in the styles, where WebKit misses :has(:focus-visible) when the window becomes active again.
   let awake = false, settled = false;
-  const wake = () => document.body.classList.toggle('awake', awake || !settled);
-  setTimeout(() => { settled = true; wake(); }, 4000);
+  const wake = () => document.body.classList.toggle('awake', awake || !settled || document.querySelector(':focus-visible'));
+  addEventListener('focus', wake, true);
+  addEventListener('blur', wake, true);
+  setTimeout(() => { settled = true; place(); wake(); }, 4000);
 
   main.style.maxHeight = `${screen.availHeight * .8}px`;
-  new ResizeObserver(() => {
-    const { width, height } = main.getBoundingClientRect();
-    invoke('fit', { width, height });
-  }).observe(main);
-  listen('awake', e => { awake = e.payload; wake(); });
+  new ResizeObserver(place).observe(main);
+  // Placed first: the overlay may have been dragged to the other side since.
+  listen('awake', e => { awake = e.payload; place().finally(wake); });
   listen('tasks', e => draw(e.payload)).then(() => invoke('tasks')).then(draw);
   loadSounds();
 </script>

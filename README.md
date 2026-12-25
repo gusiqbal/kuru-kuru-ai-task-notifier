@@ -2,11 +2,12 @@
 
 A small desktop overlay for macOS and Windows. It lists the Claude Code tasks running on this computer, barely visible, and lights a task up with a sound when it finishes.
 
-- A running task is a lavender card with a purple shadow, in the colours of the finished card. Four balls in a colour of its own run round beside its name while Claude works.
-- The cards of running tasks sit at 30% opacity. Point at the overlay to see them in full, drag it anywhere.
-- When a task finishes, its row turns into a large lavender card with the time, the name and the folder. The character pops up on it and your sound plays. The overlay is wider for as long as such a card is up.
+- A running task is one small logo: four balls in a colour of its own on a lavender square. The balls run round while Claude works. The logos stack upwards in the order the tasks were started, the oldest at the bottom.
+- The squares sit at 30% opacity, so the overlay stays barely visible. Point at one and a card with the name slides out of each, from the bottom up. The cards fold up again when the pointer leaves. Clicks beside the logos go to the app below.
+- Drag the overlay anywhere. The logos stand on the side of the nearest screen edge.
+- When a task finishes, a large lavender card with the time, the name and the folder grows out of its logo. The character pops up on it and your sound plays. The overlay is wider for as long as such a card is up.
 - The card goes by itself after 30 seconds, or sooner when you press "Dismiss" or give the task a new prompt. While your pointer is on the overlay it stays. "Stopped" with a square, instead of "Finished" with a tick, means Claude was closed or killed before the task was done.
-- A task that waits for your answer gets a dark outline and its balls stand still, without a sound.
+- A task that waits for your answer shows its card the whole time, with a dark outline and balls that stand still, without a sound.
 - Below the tasks are the two limits of your Claude plan: how much of the 5 hours and of the week is used, and when each one starts again. A bar turns red above 90%.
 - Point at the overlay and open "Sound" to pick a system sound, upload your own (MP3, M4A, WAV, AIFF, FLAC, Ogg Vorbis), stop all movement or quit.
 

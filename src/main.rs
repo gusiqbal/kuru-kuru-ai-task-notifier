@@ -39,6 +39,7 @@ struct Session {
     entrypoint: Option<String>,
     status: Option<String>,
     started_at: Option<u64>,
+    prompted_at: Option<u64>,
     /// A process Claude keeps warm for the next task. It has no task yet.
     #[serde(default)]
     spare: bool,
@@ -94,6 +95,14 @@ struct View {
 
 #[derive(Default)]
 struct Tasks(Mutex<View>);
+
+/// The parts of the resting overlay that are there to be pointed at: left, top, width and height in points.
+#[derive(Default)]
+struct Parts(Mutex<Vec<[f64; 4]>>);
+
+/// Where `fit` left the window, and whether it hangs on the right and on the bottom edge of the screen there.
+#[derive(Default)]
+struct Hung(Mutex<Option<(PhysicalPosition<i32>, bool, bool)>>);
 
 /// How long an ended task stays lit when nobody dismisses it, in milliseconds.
 const LIT_FOR: u64 = 30_000;
@@ -183,6 +192,8 @@ fn scan(dir: &Path) -> io::Result<(Vec<Session>, Vec<u32>, Vec<u32>)> {
             Err(_) => unreadable.push(pid),
         }
     }
+    // By age, because a folder has no order of its own and the list keeps the one it gets.
+    sessions.sort_by_key(|s: &Session| s.prompted_at.or(s.started_at));
     Ok((sessions, unreadable, killed))
 }
 
@@ -239,14 +250,25 @@ fn watch(app: AppHandle) {
     let claude = env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".claude"));
-    let mut awake = false;
+    let (mut awake, mut clicked, mut through) = (false, false, false);
     for tick in 0u32.. {
         // WebKit reports no hover while another app has focus, so the overlay looks for the pointer itself.
-        let pointed = pointer_over(&window).unwrap_or(false);
-        let now_awake = pointed || window.is_focused().unwrap_or(false);
+        let pointer = pointer_on(&window);
+        let shows = |at| app.state::<Parts>().0.lock().unwrap().iter().any(|&part| holds(part, at));
+        let pointed = pointer.is_some_and(|at| awake || shows(at));
+        // A click gives the overlay focus too, which must not keep the cards out once the pointer has left.
+        let focused = window.is_focused().unwrap_or(false);
+        clicked = focused && (clicked || pointed);
+        let now_awake = pointed || (focused && !clicked);
         if now_awake != awake {
             awake = now_awake;
             let _ = app.emit("awake", awake);
+        }
+        // The resting overlay shows nothing beside its logos, so there a click goes to the app below.
+        let now_through = pointer.is_some() && !awake;
+        if now_through != through {
+            through = now_through;
+            let _ = window.set_ignore_cursor_events(through);
         }
         if tick % 8 == 0 {
             poll(&app, &claude.join("sessions"), pointed);
@@ -356,7 +378,8 @@ fn limits(answer: &Value) -> Result<Limits, &'static str> {
     Limits::deserialize(&usage["rate_limits"]).map_err(|_| "Cannot read plan usage. Next try in 5 minutes.")
 }
 
-fn pointer_over(window: &WebviewWindow) -> Option<bool> {
+/// Where the pointer is on the window, in points from the top left corner, and nothing while it is elsewhere.
+fn pointer_on(window: &WebviewWindow) -> Option<(f64, f64)> {
     // macOS scales the pointer by the main screen and a window by its own screen. Windows has one pixel grid for all.
     let (pointer_scale, window_scale) = if cfg!(target_os = "macos") {
         (window.primary_monitor().ok()??.scale_factor(), window.scale_factor().ok()?)
@@ -366,7 +389,12 @@ fn pointer_over(window: &WebviewWindow) -> Option<bool> {
     let pointer = window.cursor_position().ok()?.to_logical::<f64>(pointer_scale);
     let at = window.outer_position().ok()?.to_logical::<f64>(window_scale);
     let size = window.outer_size().ok()?.to_logical::<f64>(window_scale);
-    Some((at.x..at.x + size.width).contains(&pointer.x) && (at.y..at.y + size.height).contains(&pointer.y))
+    Some((pointer.x - at.x, pointer.y - at.y)).filter(|&point| holds([0., 0., size.width, size.height], point))
+}
+
+/// Whether the point is in the box, which is given as left, top, width and height.
+fn holds([left, top, width, height]: [f64; 4], (x, y): (f64, f64)) -> bool {
+    (left..left + width).contains(&x) && (top..top + height).contains(&y)
 }
 
 const PLAYABLE: [&str; 7] = ["aif", "aiff", "flac", "m4a", "mp3", "ogg", "wav"];
@@ -509,22 +537,45 @@ fn upload(app: AppHandle, request: Request<'_>) -> Result<(), String> {
 }
 
 /// Sizes the window to its content and grows it away from the nearest screen edges, so it never runs off the screen.
+/// Answers with those two edges.
 #[tauri::command]
-fn fit(window: WebviewWindow, width: f64, height: f64) -> tauri::Result<()> {
+fn fit(
+    window: WebviewWindow,
+    shown: tauri::State<Parts>,
+    hung: tauri::State<Hung>,
+    width: f64,
+    height: f64,
+    parts: Vec<[f64; 4]>,
+) -> tauri::Result<[&'static str; 2]> {
+    *shown.0.lock().unwrap() = parts;
     let (at, size, Some(screen)) = (window.outer_position()?, window.outer_size()?, window.current_monitor()?) else {
-        return Ok(());
+        return Ok(["right", "bottom"]);
+    };
+    let far = |at: i32, size: u32, screen_at: i32, screen: u32| at + size as i32 / 2 - screen_at > screen as i32 / 2;
+    // Looked up anew only when somebody has dragged the window. A large card can carry its middle across the middle of the
+    // screen, and the window would shrink towards the wrong edge when the card goes.
+    let (right, bottom) = match *hung.0.lock().unwrap() {
+        Some((left_at, right, bottom)) if left_at == at => (right, bottom),
+        _ => (
+            far(at.x, size.width, screen.position().x, screen.size().width),
+            far(at.y, size.height, screen.position().y, screen.size().height),
+        ),
     };
     let scale = window.scale_factor()?;
-    let along = |at: i32, size: u32, wanted: f64, screen_at: i32, screen: u32| {
+    let along = |at: i32, size: u32, wanted: f64, far: bool| {
         // Whole points first: macOS rounds a window up to them, and that would shift the far edge on every resize.
         let wanted = (wanted.ceil() * scale).ceil() as i32;
-        let far = at + size as i32 / 2 - screen_at > screen as i32 / 2;
         (if far { at + size as i32 - wanted } else { at }, wanted as u32)
     };
-    let (x, width) = along(at.x, size.width, width, screen.position().x, screen.size().width);
-    let (y, height) = along(at.y, size.height, height, screen.position().y, screen.size().height);
-    window.set_size(PhysicalSize::new(width, height))?;
-    window.set_position(PhysicalPosition::new(x, y))
+    let (x, width) = along(at.x, size.width, width, right);
+    let (y, height) = along(at.y, size.height, height, bottom);
+    // Not without need, or it would pull at a window that is being dragged.
+    if size != PhysicalSize::new(width, height) {
+        window.set_size(PhysicalSize::new(width, height))?;
+        window.set_position(PhysicalPosition::new(x, y))?;
+    }
+    *hung.0.lock().unwrap() = Some((PhysicalPosition::new(x, y), right, bottom));
+    Ok([if right { "right" } else { "left" }, if bottom { "bottom" } else { "top" }])
 }
 
 #[tauri::command]
@@ -551,6 +602,8 @@ fn main() {
                 .build(),
         )
         .manage(Tasks::default())
+        .manage(Parts::default())
+        .manage(Hung::default())
         .invoke_handler(tauri::generate_handler![tasks, dismiss, sounds, choose, upload, fit, quit])
         .setup(|app| {
             // Without a Dock icon macOS lets the overlay float over full-screen apps too.
