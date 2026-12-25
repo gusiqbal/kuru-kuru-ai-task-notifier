@@ -11,7 +11,7 @@
     "windows": [
       {
         "title": "Task Bell",
-        "width": 320,
+        "width": 336,
         "height": 48,
         "resizable": false,
         "maximizable": false,
