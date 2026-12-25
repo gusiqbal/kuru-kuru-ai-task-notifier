@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Bell</title>
+<style>
+  /* One fixed theme: the overlay floats over other apps, so it has to hold up on light and dark ones alike. */
+  :root {
+    /* The fill and the hard shadow of the finished card. The rows, the usage and the settings share them, so they always match. */
+    --paper: #dad2fa;
+    --shade: #7a6bd6;
+    /* The coat of the character. */
+    --ink: #1c1b4c;
+    --rest: .3;
+    font: 13px/1.4 system-ui, sans-serif;
+  }
+  @font-face { font-family: Fredoka; src: url(fredoka.woff2) format("woff2"); font-weight: 300 700; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; color: var(--ink); cursor: default; -webkit-user-select: none; user-select: none; }
+  main { display: grid; gap: 8px; width: 320px; padding: 8px; overflow: hidden auto; }
+  /* Room for the petals and the swing of a card. Only while one is up: an empty strip beside the rows would catch clicks meant for the app below. */
+  main:has(.ended) { width: 436px; padding-inline: 16px; }
+  ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  ul:empty, [hidden] { display: none; }
+  p { margin: 0; }
+  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+  /* Corners and shadow in the proportions of a picture from the owner, 24% and 13% of the height. */
+  .running .name, .waiting, #note, #usage, details { padding: 5px 10px; border-radius: 7px; background: var(--paper); box-shadow: 4px 4px var(--shade); }
+  li { position: relative; min-width: 0; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Running tasks stay barely visible until the pointer or keyboard focus reaches the overlay. */
+  .running .name, #note:not(.error), #usage, details { transition: opacity .25s; }
+  body:not(.awake, :has([open])) :is(.running .name, #note:not(.error), #usage, details) { opacity: var(--rest); }
+  /* Set here and not on the root, where it can turn a see-through window opaque. */
+  details { --rest: 0; color-scheme: light; }
+  @media (prefers-contrast: more) { :root, details { --rest: 1; } }
+  /* The name carries the background, so that it fades and the balls beside it keep their colour. */
+  .running .name { padding-left: 34px; }
+  .waiting { padding: 8px 10px 8px 34px; box-shadow: inset 0 0 0 2px var(--ink), 4px 4px var(--shade); }
+
+  /* Two bars on one scale, so both limits compare at a glance. */
+  #usage { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; column-gap: 8px; }
+  .limit:not([hidden]) { display: contents; }
+  .limit b { font-variant-numeric: tabular-nums; text-align: right; }
+  #nolimits { grid-column: 1 / -1; }
+  meter { width: 100%; height: 8px; -webkit-appearance: none; appearance: none; }
+  meter::-webkit-meter-inner-element { display: block; height: 100%; }
+  /* Static, because Chromium moves it up by half its height. */
+  meter::-webkit-meter-bar { position: static; height: 100%; border: 0; border-radius: 4px; background: #fafaff; }
+  meter::-webkit-meter-optimum-value { border-radius: 4px; background: var(--ink); }
+  /* Above 90%, set by the high attribute. */
+  meter::-webkit-meter-suboptimum-value { border-radius: 4px; background: #d43436; }
+
+  /* Four balls in the task's colour run round a tilted ring, one after another and bigger on its near side.
+     They run while Claude works and stop where they are while it waits for you. Moving along the ring and
+     across it, a quarter lap apart, adds up to a lap. Both only transform, so macOS moves the balls without a redraw. */
+  .balls { position: absolute; z-index: 1; left: 9px; top: calc(50% - 9px); width: 18px; height: 18px; rotate: 43deg; }
+  .balls i {
+    position: absolute; inset: 7.25px; border-radius: 50%; background: var(--ball);
+    animation: 1s cubic-bezier(.37, 0, .63, 1) infinite alternate; animation-name: along, across;
+    animation-delay: calc(.12s - .5s * var(--place)), calc(-.38s - .5s * var(--place));
+  }
+  .balls i:nth-child(1) { --place: 1; }
+  .balls i:nth-child(2) { --place: 2; }
+  .balls i:nth-child(3) { --place: 3; }
+  .balls i:nth-child(4) { --place: 4; }
+  :is(.waiting, .still) .balls i { animation-play-state: paused; }
+
+  /* The card of a task that ended. Every size, colour and movement is that of the owner's design "Session finished card".
+     Added here: a long name stops after three lines, a long folder name at the edge. */
+  .ended { width: 404px; margin: 58px 0 7px; font: 600 18px Fredoka, "Trebuchet MS", sans-serif; color: #1d1850; }
+  .card { position: relative; }
+  .card::before { content: ""; position: absolute; inset: 7px 0 -7px; border-radius: 30px; background: var(--shade); }
+  .face {
+    position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px;
+    min-height: 158px; padding: 15px 186px 15px 18px; border: 4px solid #fafaff; border-radius: 30px; overflow: hidden;
+    background: var(--paper) radial-gradient(circle, #e7e1fe 4.5px, transparent 5px) 0 0 / 26px 26px;
+  }
+  .halo { position: absolute; right: 0; bottom: 0; }
+  .status, .folder { position: relative; font-size: 13px; color: #40359a; white-space: nowrap; }
+  .status { display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 11px 0 6px; border-radius: 13px; background: #fff; }
+  .finished .square, .stopped .tick { display: none; }
+  .ended .name { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 21px; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+  .folder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 17px; font-weight: 500; }
+  .friend { position: absolute; right: 8px; bottom: 4px; clip-path: inset(-40px -10px 0); pointer-events: none; }
+  .friend img { display: block; transform-origin: 50% 100%; }
+  .petals { position: absolute; left: -8px; top: -58px; pointer-events: none; }
+  .petals > * { transform-box: fill-box; transform-origin: center; }
+
+  .gone .petals { opacity: 0; }
+  .gone .card { visibility: hidden; opacity: 0; transform: translateY(60px) scale(.6) rotate(-6deg); }
+  /* The falling card must not bring up a scroll bar, nor the note push it aside. */
+  main:has(.gone) { overflow: hidden; }
+  main:has(.gone) #note { display: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .card { transition: transform .45s cubic-bezier(.5, -.5, .7, 1), opacity .35s .1s, visibility .45s; }
+    .ended button { transition: transform .1s, box-shadow .1s; }
+    /* Popping up is not in the design, which shows the card once it is there. The picture ends at the edge of the card
+       and has a patch behind the button, so it bounces by stretching and not by jumping higher. */
+    .friend img { animation: bob 2.4s ease-in-out infinite, pop .5s ease-out .2s backwards; }
+    .petals > * { animation: fall 2.8s ease-in-out infinite; }
+    .still .friend img { animation-name: none, pop; }
+    .still .petals > * { animation: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .balls i { animation-play-state: paused; }
+    .fields .motion { visibility: hidden; }
+  }
+  @keyframes bob { 50% { transform: translateY(5px) rotate(-1.2deg); } }
+  @keyframes fall { 50% { transform: translateY(5px) rotate(16deg); } }
+  /* Moved inside its own frame: a picture that starts below the card would bring up a scroll bar. */
+  @keyframes pop { from { object-position: 0 185px; } 60% { object-position: 0 0; scale: 1 1.07; } }
+  @keyframes along { from { translate: 7.4px; } to { translate: -7.4px; } }
+  @keyframes across { from { transform: translateY(-3px) scale(1.2); } to { transform: translateY(3px) scale(.8); } }
+
+  button, select, summary, .motion, .motion input { font: inherit; color: inherit; cursor: pointer; }
+  button { padding: 4px 10px; border: 1px solid currentColor; border-radius: 5px; background: none; }
+  details button:hover { background: var(--ink); color: var(--paper); }
+  details button:active { opacity: .75; }
+  summary:hover { text-decoration: underline; }
+  /* A thicker edge and not other colours: Windows draws the open menu in the colours of the closed one. */
+  select:hover { border-width: 2px; padding: 0 7px; }
+  :focus-visible { outline: 2px solid #ece8f8; outline-offset: 1px; box-shadow: 0 0 0 5px #08083a; }
+  /* The browser's own padding, as in the design: it sets the height of the word. */
+  .ended button { position: absolute; right: 41px; bottom: 11px; width: 122px; height: 37px; padding: revert; border: 0; border-radius: 19px; background: var(--paper); box-shadow: 0 4px var(--shade); font-size: 15px; }
+  .ended button:hover { background: #e7e1fe; }
+  .ended button:active { transform: translateY(3px); box-shadow: 0 1px var(--shade); }
+  .ended button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+  details[open] { padding-bottom: 10px; }
+  .fields { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding-top: 8px; }
+  label[for], #upload, #problem { grid-column: 1 / -1; }
+  select { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid; border-radius: 5px; background: var(--paper); }
+  /* Drawn here, because macOS leaves the box out on white while another app is in front. */
+  .motion input { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0 6px 0 0; border: 1px solid; border-radius: 3px; vertical-align: -2px; }
+  .motion input:checked::before { content: "✓"; display: block; font: 700 11px/12px system-ui, sans-serif; text-align: center; }
+  #problem:empty { display: none; }
+</style>
+</head>
+<body class="awake">
+<main data-tauri-drag-region="deep">
+  <h1>Claude tasks</h1>
+  <ul id="tasks" aria-live="polite"></ul>
+  <p id="note" role="status">Looking for Claude tasks</p>
+  <section id="usage" aria-label="Plan usage">
+    <div class="limit" id="five_hour" hidden><span>5 hours</span><meter max="100" high="90" optimum="0" aria-label="5-hour limit"></meter><b></b><span class="resets"></span></div>
+    <div class="limit" id="seven_day" hidden><span>Week</span><meter max="100" high="90" optimum="0" aria-label="Weekly limit"></meter><b></b><span class="resets"></span></div>
+    <p id="nolimits" role="status">Reading plan usage</p>
+  </section>
+  <details id="settings">
+    <summary>Sound: <span id="current"></span></summary>
+    <div class="fields">
+      <label for="sound">When a task finishes, play</label>
+      <select id="sound"></select>
+      <button type="button" id="again">Play</button>
+      <button type="button" id="upload">Upload a sound</button>
+      <input type="file" id="file" aria-label="Sound file" hidden>
+      <p id="problem" role="alert"></p>
+      <label class="motion"><input type="checkbox" id="motion"> Animate tasks</label>
+      <button type="button" id="quit">Quit Task Bell</button>
+    </div>
+  </details>
+</main>
+<template id="row">
+  <li><span class="balls" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="name"></div><div class="detail"></div></li>
+</template>
+<template id="card">
+  <li>
+    <div class="card">
+      <div class="face">
+        <svg class="halo" width="220" height="150" viewBox="0 0 220 150" aria-hidden="true"><circle cx="122" cy="88" r="104" fill="#b9adf2"/><circle cx="122" cy="88" r="86" fill="#8f81e6"/></svg>
+        <div class="status">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#5b4bd0"/><path class="tick" d="M4.6 8.3 7 10.6 11.4 5.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect class="square" x="5" y="5" width="6" height="6" rx="1" fill="#fff"/></svg>
+          <span class="detail"></span>
+        </div>
+        <div class="name"></div>
+        <div class="folder"></div>
+      </div>
+      <div class="friend"><img src="character.png" width="180" height="185" alt=""></div>
+      <button type="button">Dismiss</button>
+    </div>
+    <svg class="petals" width="428" height="48" viewBox="20 22 428 48" aria-hidden="true">
+      <g fill="#7a6be0"><circle cx="66" cy="44.5" r="5.4"/><circle cx="73.1" cy="49.7" r="5.4"/><circle cx="70.4" cy="58.1" r="5.4"/><circle cx="61.6" cy="58.1" r="5.4"/><circle cx="58.9" cy="49.7" r="5.4"/><circle cx="66" cy="52" r="3.8" fill="#ffe3ee"/></g>
+      <g fill="#a79af0"><circle cx="436" cy="42" r="4.3"/><circle cx="441.7" cy="46.1" r="4.3"/><circle cx="439.5" cy="52.9" r="4.3"/><circle cx="432.5" cy="52.9" r="4.3"/><circle cx="430.3" cy="46.1" r="4.3"/><circle cx="436" cy="48" r="3" fill="#ffe3ee"/></g>
+      <g fill="#c9befa"><circle cx="196" cy="37" r="3.6"/><circle cx="200.8" cy="40.5" r="3.6"/><circle cx="198.9" cy="46" r="3.6"/><circle cx="193.1" cy="46" r="3.6"/><circle cx="191.2" cy="40.5" r="3.6"/><circle cx="196" cy="42" r="2.5" fill="#7a6be0"/></g>
+      <path d="M128 46c-4-7-13-3-10 5 2 4 7 7 10 9 3-2 8-5 10-9 3-8-6-12-10-5Z" fill="#ffc4d8"/>
+      <path d="M168 22q1.500 8 9 9-7.500 1-9 9-1.500-8-9-9 7.500-1 9-9Z" fill="#fafaff"/>
+      <path d="M404 24q1.300 7 8 8-6.700 1-8 8-1.300-7-8-8 6.700-1 8-8Z" fill="#ffc4d8"/>
+      <path d="M32 30q1 5.500 6 6-5 .5-6 6-1-5.500-6-6 5-.5 6-6Z" fill="#c9befa"/>
+      <circle cx="98" cy="28" r="3.5" fill="#a79af0"/>
+    </svg>
+  </li>
+</template>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const $ = id => document.getElementById(id);
+  const main = document.querySelector('main');
+  const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  // For the balls: from the character's eyes, blush and hair, deep enough to show on lavender.
+  const colours = ['#7a66d9', '#e11b93', '#0480b2', '#c9532c', '#058872', '#ad43e6', '#7a7397'];
+  document.fonts.load('1em Fredoka'); // Before the first card needs it, which would otherwise start in another typeface.
+
+  function detail({ phase, ended }) {
+    if (phase === 'running') return '';
+    if (phase === 'waiting') return 'Waiting for your answer';
+    return `${phase === 'finished' ? 'Finished' : 'Stopped'} ${clock(ended)}`;
+  }
+
+  // The time, with the day in front when that is not today.
+  function clock(at) {
+    const date = new Date(at), today = date.toDateString() === new Date().toDateString();
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(!today && { weekday: 'short' }) });
+  }
+
+  function drawUsage(usage) {
+    for (const row of document.querySelectorAll('.limit')) {
+      const { utilization, resets_at } = usage?.Ok?.[row.id] ?? {};
+      row.hidden = utilization == null;
+      if (row.hidden) continue;
+      row.querySelector('meter').value = utilization;
+      put(row.querySelector('b'), `${Math.round(utilization)}%`);
+      put(row.querySelector('.resets'), resets_at ? `resets ${clock(resets_at)}` : '');
+    }
+    put($('nolimits'), usage?.Err ?? (usage ? 'No plan limits for this Claude sign-in.' : 'Reading plan usage'));
+    $('nolimits').hidden = !!document.querySelector('.limit:not([hidden])');
+  }
+
+  // Rows and cards are updated in place: rebuilding them would pop old cards up again and drop keyboard focus.
+  function draw({ rows, error, usage }) {
+    drawUsage(usage);
+    const shown = new Map([...$('tasks').querySelectorAll('li:not(.gone)')].map(li => [li.dataset.id, li]));
+    for (const row of rows) {
+      const ended = ['finished', 'stopped'].includes(row.phase), look = ended ? `ended ${row.phase}` : row.phase;
+      let li = shown.get(row.id);
+      if (li?.classList.contains('ended') !== ended) {
+        const old = li;
+        li = $(ended ? 'card' : 'row').content.firstElementChild.cloneNode(true);
+        li.dataset.id = row.id;
+        // A task keeps its colour while it is listed, and no two share one until there are more than seven.
+        const worn = [...$('tasks').children].map(other => other.style.getPropertyValue('--ball'));
+        const free = colours.find(c => !worn.includes(c)) ?? colours[worn.length % colours.length];
+        li.style.setProperty('--ball', old?.style.getPropertyValue('--ball') ?? free);
+        if (ended) li.querySelector('button').onclick = () => invoke('dismiss', { id: row.id });
+        old ? old.replaceWith(li) : $('tasks').append(li);
+      }
+      shown.delete(row.id);
+      if (li.className !== look) li.className = look;
+      li.title = `${row.name} (${row.folder})`;
+      put(li.querySelector('.name'), row.name);
+      put(li.querySelector('.detail'), detail(row));
+      if (ended) put(li.querySelector('.folder'), `in ${row.folder}`);
+    }
+    // Only cards leave the list. They fall away first, for as long as that transition takes.
+    shown.forEach(li => {
+      li.classList.add('gone');
+      setTimeout(() => li.remove(), 450);
+    });
+    put($('note'), error ?? 'No Claude tasks running');
+    $('note').classList.toggle('error', !!error);
+    $('note').hidden = !error && rows.length > 0;
+  }
+
+  async function loadSounds() {
+    const { yours, system, chosen, playable } = await invoke('sounds');
+    const name = path => path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+    const group = (label, files) => {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      g.append(...files.map(f => new Option(name(f), f)));
+      return g;
+    };
+    $('sound').replaceChildren(
+      new Option('No sound', ''),
+      ...(yours.length ? [group('Your sounds', yours)] : []),
+      group('System sounds', system),
+    );
+    $('sound').value = chosen ?? '';
+    put($('current'), chosen ? name(chosen) : 'off');
+    $('file').accept = playable.map(ending => '.' + ending).join(',');
+  }
+
+  async function run(command, ...rest) {
+    put($('problem'), '');
+    try { await invoke(command, ...rest); } catch (e) { put($('problem'), String(e)); }
+    await loadSounds();
+  }
+
+  $('sound').onchange = $('again').onclick = () => run('choose', { path: $('sound').value });
+  $('upload').onclick = () => $('file').click();
+  $('file').onchange = async () => {
+    const [file] = $('file').files;
+    if (!file) return;
+    // Headers only carry ASCII, so other letters in the name travel as JSON escapes.
+    const name = JSON.stringify(file.name).replace(/[^ -~]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    await run('upload', await file.arrayBuffer(), { headers: { name } });
+    $('file').value = '';
+  };
+  $('quit').onclick = () => invoke('quit');
+
+  $('motion').checked = !localStorage.still;
+  ($('motion').onchange = () => {
+    localStorage.still = $('motion').checked ? '' : 1;
+    document.body.classList.toggle('still', !$('motion').checked);
+  })();
+
+  // Full contrast for the first seconds, so a fresh start shows where the overlay sits.
+  let awake = false, settled = false;
+  const wake = () => document.body.classList.toggle('awake', awake || !settled);
+  setTimeout(() => { settled = true; wake(); }, 4000);
+
+  main.style.maxHeight = `${screen.availHeight * .8}px`;
+  new ResizeObserver(() => {
+    const { width, height } = main.getBoundingClientRect();
+    invoke('fit', { width, height });
+  }).observe(main);
+  listen('awake', e => { awake = e.payload; wake(); });
+  listen('tasks', e => draw(e.payload)).then(() => invoke('tasks')).then(draw);
+  loadSounds();
+</script>
+</body>
+</html>

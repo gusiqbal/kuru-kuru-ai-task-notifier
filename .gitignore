@@ -1,0 +1,5 @@
+/target
+/dist
+/gen
+/anti-slop
+.DS_Store
