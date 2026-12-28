@@ -9,7 +9,7 @@ A small desktop overlay for macOS and Windows. It lists the Claude Code tasks ru
 - The card goes by itself after 30 seconds, or sooner when you press "Dismiss" or give the task a new prompt. While your pointer is on the overlay it stays. "Stopped" with a square, instead of "Finished" with a tick, means Claude was closed or killed before the task was done.
 - A task that waits for your answer shows its card the whole time, with a dark outline and balls that stand still, without a sound.
 - Below the tasks are the two limits of your Claude plan: how much of the 5 hours and of the week is used, and when each one starts again. A bar turns red above 90%.
-- Point at the overlay and open "Sound" to pick a system sound, upload your own (MP3, M4A, WAV, AIFF, FLAC, Ogg Vorbis), stop all movement or quit.
+- Point at the overlay and open "Sound" to pick a system sound, upload your own (MP3, M4A, WAV, AIFF, FLAC, Ogg Vorbis), set the volume, stop all movement or quit. The sound plays once when you let go of the volume bar, so you hear how loud it will be.
 
 ## Build
 
@@ -22,7 +22,7 @@ npx @tauri-apps/cli@2 build
 - macOS: `target/release/bundle/macos/Task Bell.app`
 - Windows: `target/release/bundle/nsis/Task Bell_0.1.0_x64-setup.exe`
 
-`cargo test` checks the finish detection, the 30 seconds, the names of background runs and the reading of the plan usage, and decodes every system sound.
+`cargo test` checks the finish detection, the 30 seconds, the names of background runs, the reading of the plan usage and the volume, and decodes every system sound.
 
 To use another character, replace `ui/character.png` (a see-through PNG, 718 x 736 pixels, chin about 560 down, where the button covers it) and build again. The app icon is separate: `npx @tauri-apps/cli@2 icon picture.png` writes a new set to `icons/`.
 

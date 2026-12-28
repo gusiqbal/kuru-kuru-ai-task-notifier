@@ -310,7 +310,7 @@ fn poll(app: &AppHandle, dir: &Path, pointed: bool) {
         ended
     };
     if ended && let Some(sound) = chosen(app) {
-        let _ = play(&sound);
+        let _ = play(app, &sound);
     }
 }
 
@@ -434,6 +434,16 @@ fn chosen(app: &AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// How loud the sound plays, in per cent. As loud as its file until somebody moves the bar.
+fn volume(app: &AppHandle) -> u8 {
+    fs::read_to_string(data_dir(app).join("volume.txt")).ok().and_then(|v| v.parse().ok()).unwrap_or(100)
+}
+
+/// What a volume in per cent does to the sound wave. Squared, because a wave of half the height sounds much louder than half.
+fn gain(volume: u8) -> f32 {
+    (f32::from(volume.min(100)) / 100.).powi(2)
+}
+
 fn decode(bytes: Vec<u8>) -> Result<Decoder<Cursor<Vec<u8>>>, String> {
     let length = bytes.len() as u64; // m4a files only open when the length is known
     let sound = Decoder::builder().with_data(Cursor::new(bytes)).with_byte_len(length).build();
@@ -447,9 +457,10 @@ fn hush() -> u32 {
     LATEST.fetch_add(1, Relaxed) + 1
 }
 
-/// Plays a file once, replacing any sound that is still playing.
-fn play(file: &Path) -> Result<(), String> {
+/// Plays a file once at the saved volume, replacing any sound that is still playing.
+fn play(app: &AppHandle, file: &Path) -> Result<(), String> {
     let sound = decode(fs::read(file).map_err(|e| format!("Cannot open that sound: {e}"))?)?;
+    let gain = gain(volume(app));
     let mine = hush();
     thread::spawn(move || {
         // Opened for each sound: an output kept open misses a switch to headphones and stops the computer sleeping.
@@ -459,6 +470,7 @@ fn play(file: &Path) -> Result<(), String> {
         };
         device.log_on_drop(false);
         let player = Player::connect_new(device.mixer());
+        player.set_volume(gain);
         player.append(sound);
         while !player.empty() && LATEST.load(Relaxed) == mine {
             thread::sleep(Duration::from_millis(50));
@@ -486,6 +498,7 @@ struct Sounds {
     yours: Vec<PathBuf>,
     system: Vec<PathBuf>,
     chosen: Option<PathBuf>,
+    volume: u8,
     playable: [&'static str; PLAYABLE.len()],
 }
 
@@ -495,8 +508,16 @@ fn sounds(app: AppHandle) -> Sounds {
         yours: sounds_in(&data_dir(&app).join("sounds")),
         system: sounds_in(&system_sounds()),
         chosen: chosen(&app),
+        volume: volume(&app),
         playable: PLAYABLE,
     }
+}
+
+fn save(app: &AppHandle, file: &str, choice: &str) -> Result<(), String> {
+    let dir = data_dir(app);
+    fs::create_dir_all(&dir)
+        .and_then(|_| fs::write(dir.join(file), choice))
+        .map_err(|e| format!("Cannot save the choice: {e}"))
 }
 
 /// Saves a sound and plays it, so picking one is also how you hear it. An empty path means silence.
@@ -504,12 +525,16 @@ fn sounds(app: AppHandle) -> Sounds {
 fn choose(app: AppHandle, path: String) -> Result<(), String> {
     hush();
     if !path.is_empty() {
-        play(Path::new(&path))?;
+        play(&app, Path::new(&path))?;
     }
-    let dir = data_dir(&app);
-    fs::create_dir_all(&dir)
-        .and_then(|_| fs::write(dir.join("sound.txt"), &path))
-        .map_err(|e| format!("Cannot save the choice: {e}"))
+    save(&app, "sound.txt", &path)
+}
+
+/// Saves the volume and plays the chosen sound, so moving the bar is also how you hear it.
+#[tauri::command]
+fn set_volume(app: AppHandle, volume: u8) -> Result<(), String> {
+    save(&app, "volume.txt", &volume.to_string())?;
+    chosen(&app).map_or(Ok(()), |sound| play(&app, &sound))
 }
 
 /// Copies an uploaded file into the app's own folder and selects it. The body is the file, the `name` header its name.
@@ -604,7 +629,7 @@ fn main() {
         .manage(Tasks::default())
         .manage(Parts::default())
         .manage(Hung::default())
-        .invoke_handler(tauri::generate_handler![tasks, dismiss, sounds, choose, upload, fit, quit])
+        .invoke_handler(tauri::generate_handler![tasks, dismiss, sounds, choose, set_volume, upload, fit, quit])
         .setup(|app| {
             // Without a Dock icon macOS lets the overlay float over full-screen apps too.
             #[cfg(target_os = "macos")]
@@ -730,6 +755,11 @@ mod tests {
         assert_eq!(read(r#"{"rate_limits_available":false,"rate_limits":null}"#), Ok(Limits::default()), "no plan");
         assert!(read(r#"{"rate_limits_available":true,"rate_limits":null}"#).unwrap_err().starts_with("Cannot read"));
         assert!(limits(&Value::Null).unwrap_err().starts_with("Cannot read"), "no answer at all");
+    }
+
+    #[test]
+    fn the_volume_goes_from_silence_to_the_loudness_of_the_file_and_no_further() {
+        assert_eq!([0, 50, 100, 255].map(gain), [0., 0.25, 1., 1.]);
     }
 
     #[test]
