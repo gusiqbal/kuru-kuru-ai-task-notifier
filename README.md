@@ -2,14 +2,23 @@
 
 A small desktop overlay for macOS and Windows. It lists the Claude Code tasks running on this computer, barely visible, and lights a task up with a sound when it finishes.
 
-- A running task is one small logo: four balls in a colour of its own on a lavender square. The balls run round while Claude works. The logos stack upwards in the order the tasks were started, the oldest at the bottom.
-- The squares sit at 30% opacity, so the overlay stays barely visible. Point at one and a card with the name slides out of each, from the bottom up. The cards fold up again when the pointer leaves. Clicks beside the logos go to the app below.
+- A running task is one small logo: four balls in a colour of its own on a small tile. The balls run round while Claude works. The logos stack upwards in the order the tasks were started, the oldest at the bottom.
+- At rest the overlay is see-through. Point at it and the names of the tasks come out. They go back in when the pointer leaves. Clicks beside the logos go to the app below.
 - Drag the overlay anywhere. The logos stand on the side of the nearest screen edge.
-- When a task finishes, a large lavender card with the time, the name and the folder grows out of its logo. The character pops up on it and your sound plays. The overlay is wider for as long as such a card is up.
+- When a task finishes, a card with the time, the name and the folder comes up. The character pops up on it and your sound plays.
 - The card goes by itself after 30 seconds, or sooner when you press "Dismiss" or give the task a new prompt. While your pointer is on the overlay it stays. "Stopped" with a square, instead of "Finished" with a tick, means Claude was closed or killed before the task was done.
-- A task that waits for your answer shows its card the whole time, with a dark outline and balls that stand still, without a sound.
-- Below the tasks are the two limits of your Claude plan: how much of the 5 hours and of the week is used, and when each one starts again. A bar turns red above 90%.
-- Point at the overlay and open "Sound" to pick a system sound, upload your own (MP3, M4A, WAV, AIFF, FLAC, Ogg Vorbis), set the volume, stop all movement or quit. The sound plays once when you let go of the volume bar, so you hear how loud it will be.
+- A task that waits for your answer shows its name the whole time, with an outline and balls that stand still, without a sound.
+- The usage says how much of the 5 hours and of the week is used, and when each one starts again. A bar turns red above 90%.
+- The settings pick a system sound or one of yours (MP3, M4A, WAV, AIFF, FLAC, Ogg Vorbis), set the volume, change the theme, stop all movement and quit. The sound plays once when you let go of the volume bar, so you hear how loud it will be.
+
+## Themes
+
+"Theme" in the settings changes the look at once, and Task Bell remembers it. Both themes show the same tasks and share the sound, the volume and the switch for movement.
+
+- "Dark panel" is the one a new installation starts with. Pointing at the overlay opens one panel with the names, the usage, the sound and, under "Preferences", everything else. A finished task gets a card between the panel and the edge of the screen.
+- "Lavender cards" gives every task a card of its own, which slides out of its logo from the bottom up. A finished task turns into one large card, and the overlay is wider for as long as that is up. The settings are in the strip that starts with "Sound".
+
+Each theme is a page in `ui/`: `panel.html` and `lavender.html`. What they share is in `ui/app.js`.
 
 ## Build
 
@@ -24,9 +33,9 @@ npx @tauri-apps/cli@2 build
 
 `cargo test` checks the finish detection, the 30 seconds, the names of background runs, the reading of the plan usage and the volume, and decodes every system sound.
 
-To use another character, replace `ui/character.png` (a see-through PNG, 718 x 736 pixels, chin about 560 down, where the button covers it) and build again. The app icon is separate: `npx @tauri-apps/cli@2 icon picture.png` writes a new set to `icons/`.
+To use another character, replace `ui/character.png` (a see-through PNG, 718 x 736 pixels, chin about 560 down, because both themes hide what is below) and build again. The app icon is separate: `npx @tauri-apps/cli@2 icon picture.png` writes a new set to `icons/`.
 
-The large card is set in Fredoka, which is part of the app. Its licence is in `ui/fredoka-licence.txt` and has to stay with the app when you pass it on.
+The large lavender card is set in Fredoka, which is part of the app. Its licence is in `ui/fredoka-licence.txt` and has to stay with the app when you pass it on.
 
 ## How it knows
 
