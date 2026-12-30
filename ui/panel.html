@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Bell</title>
+<style>
+  /* The owner's design "Developer status panel, dark" in its narrow layout. Sizes and colours are taken from it, and a
+     comment says where something is added. It is dark on every system: the overlay floats over light and dark apps alike. */
+  :root {
+    --panel: #1b1d24;
+    --edge: #30333d;
+    --line: #30333b;
+    --accent: #b7aaff;
+    --rest: .4; /* the usage, which has to be read */
+    --tile: .15; /* a logo without its balls, thin enough for them to show on a white desktop */
+    font: 13px/1.4 system-ui, sans-serif;
+  }
+  @media (prefers-contrast: more) { :root { --rest: 1; --tile: 1; } }
+  * { box-sizing: border-box; }
+  /* The nearest screen edges, which place() looks up. */
+  body { --side: right; --end: bottom; margin: 0; overflow: hidden; color: #dedfe7; cursor: default; -webkit-user-select: none; user-select: none; }
+  body.left { --side: left; }
+  body.top { --end: top; }
+  /* The padding leaves room for the shadow. */
+  main { display: grid; gap: 8px; width: 392px; padding: 8px 16px 16px; overflow: hidden auto; }
+  main, ul { grid-template-columns: 100%; }
+  ul { display: grid; margin: 0; padding: 0; list-style: none; }
+  ul:empty, [hidden] { display: none !important; }
+  p, h2 { margin: 0; }
+  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+  /* Set here and not on the root, where it can turn a see-through window opaque. */
+  .panel { position: relative; isolation: isolate; padding: 1px; color-scheme: dark; }
+  /* The surface is a layer of its own, so that it can come out from behind the logos. */
+  .panel::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 1px solid var(--edge); border-radius: 13px; background: var(--panel); box-shadow: 0 4px 12px #17192340; }
+
+  #tasks { justify-items: var(--side); }
+  #tasks li { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; padding: 10px 14px; }
+  #tasks li, #note { box-shadow: 0 1px var(--line); }
+  #tasks li:first-child { padding-top: 14px; }
+  #tasks li:last-child { padding-bottom: 14px; }
+  .text { flex: 1; min-width: 0; }
+  .detail { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #9295a2; }
+  /* The line height also puts the logo beside it on whole pixels. */
+  .name { margin-top: 3px; font-size: 15px; font-weight: 620; line-height: 20px; color: #f0eff5; }
+  .detail, .name, .folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .waiting .detail { color: var(--accent); }
+  .mark { position: relative; flex: none; width: 31px; height: 31px; }
+  .mark::before { content: ""; position: absolute; inset: 0; border: 1px solid #47435f; border-radius: 8px; background: #282533; }
+
+  /* Four balls in the task's colour run round a tilted ring, one after another and bigger on its near side.
+     They run while Claude works and stop where they are while it waits for you. Moving along the ring and
+     across it, a quarter lap apart, adds up to a lap. Both only transform, so macOS moves the balls without a redraw. */
+  .balls { position: absolute; inset: 0; rotate: 43deg; }
+  .balls i {
+    position: absolute; inset: 13px; border-radius: 50%; background: var(--ball);
+    animation: 1s cubic-bezier(.37, 0, .63, 1) infinite alternate; animation-name: along, across;
+    animation-delay: calc(.12s - .5s * var(--place)), calc(-.38s - .5s * var(--place));
+  }
+  .balls i:nth-child(1) { --place: 1; }
+  .balls i:nth-child(2) { --place: 2; }
+  .balls i:nth-child(3) { --place: 3; }
+  .balls i:nth-child(4) { --place: 4; }
+  :is(.waiting, .still) .balls i { animation-play-state: paused; }
+  @keyframes along { from { translate: 10px; } to { translate: -10px; } }
+  @keyframes across { from { transform: translateY(-4px) scale(1.2); } to { transform: translateY(4px) scale(.8); } }
+
+  #note { padding: 14px; }
+  #usage { padding: 14px; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }
+  h2 { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #a4a7b2; }
+  .hint { font-size: 11px; color: #858995; }
+  /* As wide as the panel, because the resting overlay shows these rows on their own. */
+  .limits { display: grid; grid-template-columns: auto 1fr auto auto; column-gap: 11px; margin: 0 -14px; padding: 0 14px; }
+  .limit { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; padding: 10px 0; font-weight: 550; }
+  .limit:not([hidden]) + .limit { border-top: 1px solid #2b2e37; }
+  .limit b { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; color: #e6e3ff; }
+  .resets { font-size: 12px; font-weight: 400; color: #9da1ae; }
+  .resets strong { font-weight: 550; color: #d0d2dc; }
+  #nolimits { grid-column: 1 / -1; padding: 10px 0; color: #9da1ae; }
+  #usage:has(#nolimits:not([hidden])) .hint { display: none; }
+  meter { width: 100%; height: 7px; -webkit-appearance: none; appearance: none; }
+  meter::-webkit-meter-inner-element { display: block; height: 100%; }
+  /* Static, because Chromium moves it up by half its height. */
+  meter::-webkit-meter-bar { position: static; height: 100%; border: 0; border-radius: 8px; background: #353843; }
+  meter::-webkit-meter-optimum-value { border-radius: 8px; background: #aaa0f3; }
+  /* One step off the design's #8075d2, which stays just under 3:1 on the track. */
+  #seven_day meter::-webkit-meter-optimum-value { background: #8076d2; }
+  /* Added: above 90%, set by the high attribute. */
+  meter::-webkit-meter-suboptimum-value { border-radius: 8px; background: #f0797f; }
+
+  /* The menu fills the box, so a click anywhere beside the play button opens it. */
+  .sound { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 14px 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: #202229; }
+  .sound > :not(select) { position: relative; z-index: 1; }
+  .sound label { flex: 1; padding-bottom: 20px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9296a3; }
+  .sound label, .chevron { pointer-events: none; }
+  .chevron { flex: none; color: #9498a5; }
+  #again { flex: none; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 7px; }
+  /* A colour of its own under the text: Windows draws the open menu in the colours of the closed one. */
+  #sound { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; padding: 18px 36px 0 49px; border: 0; border-radius: 8px; color: #e2e3e9; background: #202229; text-overflow: ellipsis; }
+  #problem { margin: 0 14px 14px; color: #f0797f; }
+  #problem:empty { display: none; }
+
+  /* Added: what "Preferences" opens, in the rows of the usage. */
+  #settings { padding: 4px 14px 14px; border-top: 1px solid var(--line); }
+  #settings label { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-bottom: 1px solid #2b2e37; font-weight: 550; cursor: pointer; }
+  #settings b { flex: 0 0 2.9em; font-variant-numeric: tabular-nums; text-align: right; color: #e6e3ff; }
+  /* No taller than the rows around it, with its arrow laid over the end. */
+  #theme { -webkit-appearance: none; appearance: none; margin: -5px 0 -5px auto; padding-right: 30px; }
+  #theme + .chevron { margin: 0 12px 0 -33px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 14px; }
+  #volume { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 18px; margin: 0; border-radius: 9px; background: none; }
+  #volume::-webkit-slider-runnable-track { height: 7px; border-radius: 8px; background: linear-gradient(#aaa0f3 0 0) no-repeat 0 / calc(1% * var(--volume)) #353843; }
+  #volume::-webkit-slider-thumb { -webkit-appearance: none; width: 17px; height: 17px; margin-top: -5px; border: 2px solid var(--panel); border-radius: 50%; background: #e6e3ff; }
+  #volume:hover::-webkit-slider-thumb { scale: 1.15; }
+  #volume:active::-webkit-slider-thumb { scale: 1.3; }
+  /* Drawn here, because macOS leaves the box out while another app is in front. */
+  #motion { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin: 0 0 0 auto; border: 1px solid #8f83dc; border-radius: 5px; background: #282533; }
+  #motion:checked::before { content: "✓"; display: block; font: 700 12px/16px system-ui, sans-serif; text-align: center; color: var(--accent); }
+
+  .bottom { display: flex; justify-content: space-between; align-items: center; gap: 13px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 11px; color: #8f93a0; }
+  #live { display: flex; align-items: center; gap: 6px; }
+  #live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #8f83dc; }
+  #live.idle::before { background: #666a7a; }
+  /* As tall as the line it stands in. */
+  #more { margin: -10px -14px; padding: 10px 14px; border: 0; border-radius: 0 0 13px; font-size: 11px; font-weight: 400; color: #b9bac4; background: none; }
+  #more[aria-expanded=true] { color: var(--accent); }
+
+  /* These say something by their colour alone, and a Windows contrast theme would take it away. */
+  .balls, meter, #volume, #live::before { forced-color-adjust: none; }
+
+  button, select, input { font: inherit; cursor: pointer; }
+  button, #theme { padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; font-weight: 550; color: #c1b8ff; background: #2a2837; }
+  button:hover, #theme:hover { background: #383450; }
+  button:active { opacity: .7; }
+  #more:hover { color: #f0eff5; background: none; text-decoration: underline; }
+  #sound:hover { background: #262831; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :is(#sound, #more):focus-visible { outline-offset: -2px; }
+
+  /* A task that ended, built from the parts of the panel. The owner's character looks over the bottom line of the card.
+     Added: the glow, the only one, because a dark card has to be noticed on a dark desktop too. */
+  #ended { order: 1; gap: 8px; }
+  .top #ended { order: -1; }
+  .ended { margin-top: 30px; }
+  .card { position: relative; border: 1px solid #8f83dc; border-radius: 13px; background: var(--panel); box-shadow: 0 0 15px #8f83dc99; }
+  .card .text { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 112px; padding: 14px 184px 14px 14px; }
+  .card .detail { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+  .finished .square, .stopped .tick { display: none; }
+  /* Added: a long name stops after three lines. */
+  .card .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: 6px; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+  .friend { position: absolute; right: 2px; bottom: 0; clip-path: inset(-40px -10px 0); pointer-events: none; }
+  /* Only down to the chin: below it the picture has a patch. */
+  .friend img { display: block; object-fit: cover; object-position: 0 0; transform-origin: 50% 100%; }
+  .card .bottom { padding: 6px 6px 6px 14px; }
+
+  /* The overlay stays barely visible until the pointer or keyboard focus reaches it. Until then a running task is a logo,
+     and the logos and the usage stand together at the nearest edge. place() works out how far each of them has to move. */
+  body:not(.awake, .open) {
+    .panel::before, .running .text, .head, .sound, #problem, .panel .bottom { opacity: 0; }
+    .panel::before { left: calc(100% - 31px); }
+    #tasks li, .limits, #note { translate: 0 var(--shift, 0); }
+    #tasks li, #note { box-shadow: none; }
+    #tasks .running { width: 31px; padding-inline: 0; }
+    .running .mark::before { opacity: var(--tile); }
+    .limits { opacity: var(--rest); }
+    .limits, #note { border-radius: 13px; background: var(--panel); }
+    .waiting::before { opacity: 1; }
+  }
+  body.left:not(.awake, .open) .panel::before { left: 0; right: calc(100% - 31px); }
+  .waiting::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border: 1px solid #8f83dc; border-radius: 13px; background: var(--panel); opacity: 0; }
+
+  .gone { opacity: 0; scale: .94; transform-origin: var(--side) var(--end); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* The lines wait for the surface, because on a light desktop they would show without it. */
+    .panel::before, .mark::before, #tasks li, .limits, #note { transition: .25s ease-in-out, box-shadow .1s; }
+    .awake :is(.panel, .mark)::before, .awake :is(#tasks li, .limits, #note) { transition: .32s cubic-bezier(.2, .9, .3, 1), box-shadow .1s .2s; }
+    .running .text, .head, .sound, .panel .bottom { transition: opacity .1s; }
+    .awake :is(.running .text, .head, .sound, .bottom) { transition: opacity .2s .1s; }
+    .gone { transition: opacity .2s, scale .2s; }
+    /* The card grows out of the size of a logo, then the character pops up. The picture ends at the line, so it bounces by
+       stretching and not by jumping higher. */
+    .ended:not(.gone) { transform-origin: var(--side) var(--end); animation: out .4s cubic-bezier(.3, 1.3, .6, 1); }
+    .friend img { animation: bob 2.4s ease-in-out infinite, pop .5s ease-out .3s backwards; }
+    .still .friend img { animation-name: none, pop; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .balls i { animation-play-state: paused; }
+    #settings .motion { display: none; }
+  }
+  @keyframes out { from { opacity: 0; scale: .09 .2; } 25% { opacity: 1; } }
+  @keyframes bob { 50% { transform: translateY(4px) rotate(-1.2deg); } }
+  /* Moved inside its own frame: a picture that starts below the card would bring up a scroll bar. */
+  @keyframes pop { from { object-position: 0 133px; } 60% { object-position: 0 0; scale: 1 1.07; } }
+</style>
+</head>
+<body class="awake">
+<main data-tauri-drag-region="deep">
+  <h1>Claude tasks</h1>
+  <div class="panel" id="panel">
+    <ul id="tasks" aria-live="polite"></ul>
+    <p id="note" role="alert" hidden></p>
+    <section id="usage" aria-labelledby="limits">
+      <div class="head"><h2 id="limits">Usage limits</h2><span class="hint">Resets automatically</span></div>
+      <div class="limits">
+        <div class="limit" id="five_hour" hidden><span>5 hours</span><meter max="100" high="90" optimum="0" aria-label="5-hour limit"></meter><b></b><span class="resets">Resets <strong></strong></span></div>
+        <div class="limit" id="seven_day" hidden><span>Week</span><meter max="100" high="90" optimum="0" aria-label="Weekly limit"></meter><b></b><span class="resets">Resets <strong></strong></span></div>
+        <p id="nolimits" role="status">Reading plan usage</p>
+      </div>
+    </section>
+    <div class="sound">
+      <button type="button" id="again" aria-label="Play the sound"><svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor" aria-hidden="true"><path d="M1 .8v8.400L8.300 5Z"/></svg></button>
+      <label for="sound" id="current">Sound</label>
+      <select id="sound"></select>
+      <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 .8 4 4 4-4"/></svg>
+    </div>
+    <p id="problem" role="alert"></p>
+    <div id="settings" hidden>
+      <label>Volume <input type="range" id="volume" step="5"> <b id="percent" aria-hidden="true"></b></label>
+      <label>Theme <select id="theme"><option value="panel" selected>Dark panel</option><option value="lavender">Lavender cards</option></select><svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 .8 4 4 4-4"/></svg></label>
+      <label class="motion">Animate tasks <input type="checkbox" id="motion"></label>
+      <div class="actions">
+        <button type="button" id="upload">Upload a sound</button>
+        <button type="button" id="quit">Quit Task Bell</button>
+      </div>
+      <input type="file" id="file" aria-label="Sound file" hidden>
+    </div>
+    <div class="bottom">
+      <span id="live" class="idle">Looking for Claude tasks</span>
+      <button type="button" id="more" aria-expanded="false" aria-controls="settings">Preferences</button>
+    </div>
+  </div>
+  <ul id="ended" aria-live="polite"></ul>
+</main>
+<template id="row">
+  <li>
+    <span class="mark" aria-hidden="true"><span class="balls"><i></i><i></i><i></i><i></i></span></span>
+    <div class="text"><div class="detail"></div><div class="name"></div></div>
+  </li>
+</template>
+<template id="card">
+  <li>
+    <div class="card">
+      <div class="text">
+        <div class="friend"><img src="character.png" width="172" height="133" alt=""></div>
+        <div class="detail">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#b7aaff"/><path class="tick" d="M4.6 8.3 7 10.6 11.4 5.800" fill="none" stroke="#1b1d24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect class="square" x="5" y="5" width="6" height="6" rx="1" fill="#1b1d24"/></svg>
+          <span></span>
+        </div>
+        <div class="name"></div>
+      </div>
+      <div class="bottom"><span class="folder"></span><button type="button">Dismiss</button></div>
+    </div>
+  </li>
+</template>
+<script src="app.js"></script>
+<script>
+  // For the balls. Halfway between black and white, so that they show on the dark logo and on a light desktop behind it.
+  const colours = ['#8f83dc', '#e2559d', '#2f97cf', '#d96f3c', '#22a085', '#b667e6', '#8f93a0'];
+  const leaving = 200; // As long as the transition of .gone.
+
+  const current = (sound, volume) => volume ? 'Sound' : 'Sound, volume 0%';
+
+  function tell(rows, error) {
+    const count = phase => rows.filter(row => row.phase === phase).length, running = count('running'), waiting = count('waiting');
+    const live = [running && `${running} running`, waiting && `${waiting} waiting for you`].filter(Boolean).join(', ');
+    put($('live'), live || (error ? 'No tasks to show' : 'No Claude tasks running'));
+    $('live').classList.toggle('idle', !live);
+    put($('note'), error ?? '');
+    $('note').hidden = !error;
+  }
+
+  // Stacks what the resting overlay shows at the nearest edge. Tells the app how large the window has to be and which parts
+  // are there to be pointed at, so that clicks beside them go to the app below. Learns the nearest screen edges in return.
+  let side = 'right', end = 'bottom';
+  async function place() {
+    const { width, height } = main.getBoundingClientRect(), panel = $('panel'), up = end === 'bottom', gap = 8;
+    const stack = [...$('tasks').children, $('note'), document.querySelector('.limits')].filter(el => !el.hidden);
+    let edge = up ? panel.clientHeight : 0;
+    const resting = (up ? stack.reverse() : stack).map(el => {
+      const logo = el.className === 'running' && el.querySelector('.mark');
+      const top = el.offsetTop + (logo ? logo.offsetTop : 0), tall = (logo || el).offsetHeight, wide = logo ? tall : panel.offsetWidth;
+      const at = up ? edge - tall : edge;
+      edge = up ? at - gap : at + tall + gap;
+      el.style.setProperty('--shift', `${at - top}px`);
+      return [panel.offsetLeft + (side === 'right' ? panel.offsetWidth - wide : 0), panel.offsetTop + at, wide, tall];
+    });
+    const whole = el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
+    const cards = [...$('ended').querySelectorAll('li:not(.gone)')].map(whole);
+    const parts = [...(settled && !body.contains('open') ? resting : [whole(panel)]), ...cards];
+    // On a screen too low for everything, that end is the one to see.
+    if (!awake) main.scrollTop = up ? main.scrollHeight : 0;
+    const near = await invoke('fit', { width, height, parts: parts.map(([x, y, w, h]) => [x, y - main.scrollTop, w, h]) });
+    if (near.join() !== [side, end].join()) {
+      [side, end] = near;
+      body.toggle('left', side === 'left');
+      body.toggle('top', end === 'top');
+      place();
+    }
+  }
+
+  $('more').onclick = () => {
+    const open = !$('settings').toggleAttribute('hidden');
+    $('more').setAttribute('aria-expanded', open);
+    body.toggle('open', open);
+  };
+  if (location.hash) $('more').click();
+
+  start();
+</script>
+</body>
+</html>
