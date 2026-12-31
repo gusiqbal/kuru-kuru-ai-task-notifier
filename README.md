@@ -15,8 +15,8 @@ A small desktop overlay for macOS and Windows. It lists the Claude Code tasks ru
 
 "Theme" in the settings changes the look at once, and Task Bell remembers it. Both themes show the same tasks and share the sound, the volume and the switch for movement.
 
-- "Dark panel" is the one a new installation starts with. Pointing at the overlay opens one panel with the names, the usage, the sound and, under "Preferences", everything else. A finished task gets a card between the panel and the edge of the screen.
-- "Lavender cards" gives every task a card of its own, which slides out of its logo from the bottom up. A finished task turns into one large card, and the overlay is wider for as long as that is up. The settings are in the strip that starts with "Sound".
+- "Dark panel" is the one a new installation starts with. Pointing at a logo or the usage opens one panel with all names. The sound and all other settings are under "Preferences". The card of a finished task comes out on top of everything else, a newer one above an older one, so the logos and the usage stay where they are.
+- "Lavender cards" gives every task a card of its own, which slides out of its logo from the bottom up. The card of a finished task is larger and comes out on top as well, and the overlay is wider for as long as it is up. The settings are in the strip that starts with "Sound".
 
 Each theme is a page in `ui/`: `panel.html` and `lavender.html`. What they share is in `ui/app.js`.
 
