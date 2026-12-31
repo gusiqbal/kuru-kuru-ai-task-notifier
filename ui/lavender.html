@@ -257,6 +257,8 @@
     const [nearest, end] = await invoke('fit', { width, height, parts });
     document.body.style.setProperty('--side', nearest);
     document.body.style.setProperty('--end', end);
+    // From the screen edges, so the logos and the usage stay where they are while the window changes its size for a card.
+    Object.assign(main.style, { position: 'fixed', inset: 'auto', [nearest]: 0, [end]: 0 });
     if (nearest !== side) { side = nearest; place(); }
   }
 

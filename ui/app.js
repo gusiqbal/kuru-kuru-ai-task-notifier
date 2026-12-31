@@ -35,11 +35,14 @@ function drawUsage(usage) {
 // Rows and cards are updated in place: rebuilding them would pop old cards up again and drop keyboard focus.
 function draw({ rows, error, usage }) {
   drawUsage(usage);
+  // The cards of ended tasks after all others and in the order they ended, so that a new one always comes out on top.
+  const over = row => ['finished', 'stopped'].includes(row.phase);
+  rows.sort((a, b) => (over(a) && a.ended) - (over(b) && b.ended));
   const shown = new Map([...document.querySelectorAll('li:not(.gone)')].map(li => [li.dataset.id, li]));
   const below = {};
   for (const row of rows) {
-    const ended = ['finished', 'stopped'].includes(row.phase), look = ended ? `ended ${row.phase}` : row.phase;
-    const list = (ended && $('ended')) || $('tasks'); // A theme without a list for ended tasks leaves them in their place.
+    const ended = over(row), look = ended ? `ended ${row.phase}` : row.phase;
+    const list = (ended && $('ended')) || $('tasks');
     let li = shown.get(row.id);
     if (li?.classList.contains('ended') !== ended) {
       const old = li;

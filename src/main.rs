@@ -96,9 +96,10 @@ struct View {
 #[derive(Default)]
 struct Tasks(Mutex<View>);
 
-/// The parts of the resting overlay that are there to be pointed at: left, top, width and height in points.
+/// The parts of the resting overlay that are there to be pointed at, first the logos and the usage, then the cards of ended
+/// tasks: left, top, width and height in points.
 #[derive(Default)]
-struct Parts(Mutex<Vec<[f64; 4]>>);
+struct Parts(Mutex<[Vec<[f64; 4]>; 2]>);
 
 /// Where `fit` left the window, and whether it hangs on the right and on the bottom edge of the screen there.
 #[derive(Default)]
@@ -254,18 +255,21 @@ fn watch(app: AppHandle) {
     for tick in 0u32.. {
         // WebKit reports no hover while another app has focus, so the overlay looks for the pointer itself.
         let pointer = pointer_on(&window);
-        let shows = |at| app.state::<Parts>().0.lock().unwrap().iter().any(|&part| holds(part, at));
-        let pointed = pointer.is_some_and(|at| awake || shows(at));
+        let shown = app.state::<Parts>().0.lock().unwrap().clone();
+        let [on_logos, on_card] = shown.map(|parts| pointer.is_some_and(|at| parts.iter().any(|&part| holds(part, at))));
+        // Opening moves the cards, so pointing at one does not open anything: its button would run away from the pointer.
+        let opens = on_logos || (awake && pointer.is_some());
+        let pointed = opens || on_card;
         // A click gives the overlay focus too, which must not keep the cards out once the pointer has left.
         let focused = window.is_focused().unwrap_or(false);
         clicked = focused && (clicked || pointed);
-        let now_awake = pointed || (focused && !clicked);
+        let now_awake = opens || (focused && !clicked);
         if now_awake != awake {
             awake = now_awake;
             let _ = app.emit("awake", awake);
         }
         // The resting overlay shows nothing beside its logos, so there a click goes to the app below.
-        let now_through = pointer.is_some() && !awake;
+        let now_through = pointer.is_some() && !awake && !pointed;
         if now_through != through {
             through = now_through;
             let _ = window.set_ignore_cursor_events(through);
@@ -571,8 +575,9 @@ fn fit(
     width: f64,
     height: f64,
     parts: Vec<[f64; 4]>,
+    cards: Option<Vec<[f64; 4]>>,
 ) -> tauri::Result<[&'static str; 2]> {
-    *shown.0.lock().unwrap() = parts;
+    *shown.0.lock().unwrap() = [parts, cards.unwrap_or_default()];
     let (at, size, Some(screen)) = (window.outer_position()?, window.outer_size()?, window.current_monitor()?) else {
         return Ok(["right", "bottom"]);
     };

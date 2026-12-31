@@ -14,16 +14,20 @@
     --accent: #b7aaff;
     --rest: .4; /* the usage, which has to be read */
     --tile: .15; /* a logo without its balls, thin enough for them to show on a white desktop */
-    font: 13px/1.4 system-ui, sans-serif;
+    --glide: cubic-bezier(.4, 0, .15, 1);
+    font: 13px system-ui, sans-serif;
   }
   @media (prefers-contrast: more) { :root { --rest: 1; --tile: 1; } }
-  * { box-sizing: border-box; }
+  /* Whole line heights, because a window has whole points: a fraction would shift everything each time it grows for a card. */
+  * { box-sizing: border-box; line-height: round(1.4em, 1px); }
   /* The nearest screen edges, which place() looks up. */
-  body { --side: right; --end: bottom; margin: 0; overflow: hidden; color: #dedfe7; cursor: default; -webkit-user-select: none; user-select: none; }
-  body.left { --side: left; }
+  body { --side: right; --end: bottom; --aside: 313px; margin: 0; overflow: hidden; color: #dedfe7; cursor: default; -webkit-user-select: none; user-select: none; }
+  body.left { --side: left; --aside: -14px; }
   body.top { --end: top; }
-  /* The padding leaves room for the shadow. */
-  main { display: grid; gap: 8px; width: 392px; padding: 8px 16px 16px; overflow: hidden auto; }
+  /* The padding leaves room for the shadow. Everything hangs from the end of the window that is at the screen edge, so it
+     stays where it is while the window grows for a card. */
+  main { position: fixed; bottom: 0; display: grid; gap: 8px; width: 392px; padding: 8px 16px 16px; overflow: hidden auto; }
+  .top main { inset: 0 auto auto; }
   main, ul { grid-template-columns: 100%; }
   ul { display: grid; margin: 0; padding: 0; list-style: none; }
   ul:empty, [hidden] { display: none !important; }
@@ -35,9 +39,9 @@
   /* The surface is a layer of its own, so that it can come out from behind the logos. */
   .panel::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 1px solid var(--edge); border-radius: 13px; background: var(--panel); box-shadow: 0 4px 12px #17192340; }
 
-  #tasks { justify-items: var(--side); }
+  #tasks { overflow-x: clip; }
   #tasks li { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; padding: 10px 14px; }
-  #tasks li, #note { box-shadow: 0 1px var(--line); }
+  :is(#tasks li, #note)::after { content: ""; position: absolute; inset: 100% 0 auto; border-top: 1px solid var(--line); }
   #tasks li:first-child { padding-top: 14px; }
   #tasks li:last-child { padding-bottom: 14px; }
   .text { flex: 1; min-width: 0; }
@@ -66,7 +70,9 @@
   @keyframes along { from { translate: 10px; } to { translate: -10px; } }
   @keyframes across { from { transform: translateY(-4px) scale(1.2); } to { transform: translateY(4px) scale(.8); } }
 
-  #note { padding: 14px; }
+  /* Both rest on their own, without the surface behind them. On it, their background does not show. */
+  #note, .limits { border-radius: 13px; background: var(--panel); }
+  #note { position: relative; padding: 14px; }
   #usage { padding: 14px; }
   .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }
   h2 { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #a4a7b2; }
@@ -91,7 +97,7 @@
   meter::-webkit-meter-suboptimum-value { border-radius: 8px; background: #f0797f; }
 
   /* The menu fills the box, so a click anywhere beside the play button opens it. */
-  .sound { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 14px 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: #202229; }
+  .sound { position: relative; display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: #202229; }
   .sound > :not(select) { position: relative; z-index: 1; }
   .sound label { flex: 1; padding-bottom: 20px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9296a3; }
   .sound label, .chevron { pointer-events: none; }
@@ -99,12 +105,12 @@
   #again { flex: none; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 7px; }
   /* A colour of its own under the text: Windows draws the open menu in the colours of the closed one. */
   #sound { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; padding: 18px 36px 0 49px; border: 0; border-radius: 8px; color: #e2e3e9; background: #202229; text-overflow: ellipsis; }
-  #problem { margin: 0 14px 14px; color: #f0797f; }
+  #problem { margin: 10px 0 6px; color: #f0797f; }
   #problem:empty { display: none; }
 
   /* Added: what "Preferences" opens, in the rows of the usage. */
   #settings { padding: 4px 14px 14px; border-top: 1px solid var(--line); }
-  #settings label { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-bottom: 1px solid #2b2e37; font-weight: 550; cursor: pointer; }
+  #settings > label { display: flex; align-items: center; gap: 11px; padding: 10px 0; border-bottom: 1px solid #2b2e37; font-weight: 550; cursor: pointer; }
   #settings b { flex: 0 0 2.9em; font-variant-numeric: tabular-nums; text-align: right; color: #e6e3ff; }
   /* No taller than the rows around it, with its arrow laid over the end. */
   #theme { -webkit-appearance: none; appearance: none; margin: -5px 0 -5px auto; padding-right: 30px; }
@@ -130,7 +136,7 @@
   /* These say something by their colour alone, and a Windows contrast theme would take it away. */
   .balls, meter, #volume, #live::before { forced-color-adjust: none; }
 
-  button, select, input { font: inherit; cursor: pointer; }
+  button, select, input { font: inherit; line-height: round(1.4em, 1px); cursor: pointer; }
   button, #theme { padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; font-weight: 550; color: #c1b8ff; background: #2a2837; }
   button:hover, #theme:hover { background: #383450; }
   button:active { opacity: .7; }
@@ -139,11 +145,12 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   :is(#sound, #more):focus-visible { outline-offset: -2px; }
 
-  /* A task that ended, built from the parts of the panel. The owner's character looks over the bottom line of the card.
+  /* A task that ended, built from the parts of the panel. It comes out on top of everything else, away from the screen edge,
+     so the logos and the usage stay where they are. The owner's character looks over the bottom line of the card.
      Added: the glow, the only one, because a dark card has to be noticed on a dark desktop too. */
-  #ended { order: 1; gap: 8px; }
-  .top #ended { order: -1; }
-  .ended { margin-top: 30px; }
+  #ended { gap: 8px; }
+  .top #ended { order: 1; }
+  .ended { position: relative; z-index: 1; margin-top: 30px; }
   .card { position: relative; border: 1px solid #8f83dc; border-radius: 13px; background: var(--panel); box-shadow: 0 0 15px #8f83dc99; }
   .card .text { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 112px; padding: 14px 184px 14px 14px; }
   .card .detail { display: flex; align-items: center; gap: 6px; color: var(--accent); }
@@ -156,29 +163,37 @@
   .card .bottom { padding: 6px 6px 6px 14px; }
 
   /* The overlay stays barely visible until the pointer or keyboard focus reaches it. Until then a running task is a logo,
-     and the logos and the usage stand together at the nearest edge. place() works out how far each of them has to move. */
+     and the logos and the usage stand together at the nearest edge, with the cards of ended tasks beyond them. place() works
+     out how far each has to move up or down, --aside is the way from the start of a row to the edge of the panel. */
   body:not(.awake, .open) {
-    .panel::before, .running .text, .head, .sound, #problem, .panel .bottom { opacity: 0; }
-    .panel::before { left: calc(100% - 31px); }
-    #tasks li, .limits, #note { translate: 0 var(--shift, 0); }
-    #tasks li, #note { box-shadow: none; }
-    #tasks .running { width: 31px; padding-inline: 0; }
+    .panel::before { opacity: 0; scale: 1 var(--low, 1); }
+    .running .text, :is(#tasks li, #note)::after, .head, .panel .bottom { opacity: 0; }
+    #tasks li, .limits, #note, .ended { translate: 0 var(--shift, 0); }
+    .running :is(.mark, .text) { translate: var(--aside); }
     .running .mark::before { opacity: var(--tile); }
     .limits { opacity: var(--rest); }
-    .limits, #note { border-radius: 13px; background: var(--panel); }
     .waiting::before { opacity: 1; }
   }
-  body.left:not(.awake, .open) .panel::before { left: 0; right: calc(100% - 31px); }
   .waiting::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border: 1px solid #8f83dc; border-radius: 13px; background: var(--panel); opacity: 0; }
 
   .gone { opacity: 0; scale: .94; transform-origin: var(--side) var(--end); }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* The lines wait for the surface, because on a light desktop they would show without it. */
-    .panel::before, .mark::before, #tasks li, .limits, #note { transition: .25s ease-in-out, box-shadow .1s; }
-    .awake :is(.panel, .mark)::before, .awake :is(#tasks li, .limits, #note) { transition: .32s cubic-bezier(.2, .9, .3, 1), box-shadow .1s .2s; }
-    .running .text, .head, .sound, .panel .bottom { transition: opacity .1s; }
-    .awake :is(.running .text, .head, .sound, .bottom) { transition: opacity .2s .1s; }
+    /* From the screen edge outwards: a surface comes up behind the logos and the usage and grows with them, then one logo
+       after another slides to the start of its row and pulls its name along. Back it goes the other way round. --far runs
+       from 0 at the edge to 1. Only opacity, translate and scale change, which the system moves without a new layout for
+       every frame. */
+    .panel::before { transform-origin: 50% var(--end); transition: opacity .14s .16s, scale .3s var(--glide); }
+    #tasks li, .limits, #note, .ended { transition: translate .3s var(--glide), opacity .2s .1s; }
+    .mark, .text { transition: translate .26s var(--glide) calc((1 - var(--far)) * .06s), opacity .1s; }
+    .mark::before, .waiting::before { transition: opacity .2s; }
+    .head, .panel .bottom, :is(#tasks li, #note)::after { transition: opacity .1s; }
+    .awake {
+      .panel::before { transition: opacity .12s, scale .36s var(--glide); }
+      #tasks li, .limits, #note, .ended:not(.gone) { transition: translate .36s var(--glide), opacity .12s; }
+      .mark, .text { transition: translate .36s var(--glide) calc(.04s + var(--far) * .2s), opacity .16s calc(.08s + var(--far) * .2s); }
+      .head, .panel .bottom, :is(#tasks li, #note)::after { transition: opacity .2s calc(.14s + var(--far) * .2s); }
+    }
     .gone { transition: opacity .2s, scale .2s; }
     /* The card grows out of the size of a logo, then the character pops up. The picture ends at the line, so it bounces by
        stretching and not by jumping higher. */
@@ -199,6 +214,7 @@
 <body class="awake">
 <main data-tauri-drag-region="deep">
   <h1>Claude tasks</h1>
+  <ul id="ended" aria-live="polite"></ul>
   <div class="panel" id="panel">
     <ul id="tasks" aria-live="polite"></ul>
     <p id="note" role="alert" hidden></p>
@@ -210,14 +226,14 @@
         <p id="nolimits" role="status">Reading plan usage</p>
       </div>
     </section>
-    <div class="sound">
-      <button type="button" id="again" aria-label="Play the sound"><svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor" aria-hidden="true"><path d="M1 .8v8.400L8.300 5Z"/></svg></button>
-      <label for="sound" id="current">Sound</label>
-      <select id="sound"></select>
-      <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 .8 4 4 4-4"/></svg>
-    </div>
-    <p id="problem" role="alert"></p>
     <div id="settings" hidden>
+      <div class="sound">
+        <button type="button" id="again" aria-label="Play the sound"><svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor" aria-hidden="true"><path d="M1 .8v8.400L8.300 5Z"/></svg></button>
+        <label for="sound" id="current">Sound</label>
+        <select id="sound"></select>
+        <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 .8 4 4 4-4"/></svg>
+      </div>
+      <p id="problem" role="alert"></p>
       <label>Volume <input type="range" id="volume" step="5"> <b id="percent" aria-hidden="true"></b></label>
       <label>Theme <select id="theme"><option value="panel" selected>Dark panel</option><option value="lavender">Lavender cards</option></select><svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 .8 4 4 4-4"/></svg></label>
       <label class="motion">Animate tasks <input type="checkbox" id="motion"></label>
@@ -232,7 +248,6 @@
       <button type="button" id="more" aria-expanded="false" aria-controls="settings">Preferences</button>
     </div>
   </div>
-  <ul id="ended" aria-live="polite"></ul>
 </main>
 <template id="row">
   <li>
@@ -272,27 +287,48 @@
     $('note').hidden = !error;
   }
 
-  // Stacks what the resting overlay shows at the nearest edge. Tells the app how large the window has to be and which parts
-  // are there to be pointed at, so that clicks beside them go to the app below. Learns the nearest screen edges in return.
+  // Stacks what the resting overlay shows at the nearest edge, the cards of ended tasks last, and tells every part how far
+  // from that edge it stands. Tells the app how large the window has to be and which parts are there to be pointed at, so
+  // that clicks beside them go to the app below. Learns the nearest screen edges in return.
   let side = 'right', end = 'bottom';
   async function place() {
     const { width, height } = main.getBoundingClientRect(), panel = $('panel'), up = end === 'bottom', gap = 8;
-    const stack = [...$('tasks').children, $('note'), document.querySelector('.limits')].filter(el => !el.hidden);
-    let edge = up ? panel.clientHeight : 0;
-    const resting = (up ? stack.reverse() : stack).map(el => {
-      const logo = el.className === 'running' && el.querySelector('.mark');
-      const top = el.offsetTop + (logo ? logo.offsetTop : 0), tall = (logo || el).offsetHeight, wide = logo ? tall : panel.offsetWidth;
-      const at = up ? edge - tall : edge;
-      edge = up ? at - gap : at + tall + gap;
-      el.style.setProperty('--shift', `${at - top}px`);
-      return [panel.offsetLeft + (side === 'right' ? panel.offsetWidth - wide : 0), panel.offsetTop + at, wide, tall];
+    const rows = [...$('tasks').children, ...panel.querySelectorAll('#note, .head, .limits, .bottom')].filter(el => !el.hidden);
+    const ended = [...$('ended').children]; // One that fades keeps its place, so the others only move once it has gone.
+    if (up) { rows.reverse(); ended.reverse(); }
+    rows.forEach((el, nth) => el.style.setProperty('--far', nth / (rows.length - 1)));
+
+    const start = panel.offsetTop + (up ? panel.offsetHeight : 0), origin = up ? main.scrollHeight : 0;
+    let edge = start;
+    const stand = el => {
+      const logo = el.className === 'running' && el.querySelector('.mark'), style = getComputedStyle(el), head = parseFloat(style.marginTop);
+      const top = el.offsetTop + (panel.contains(el) ? panel.offsetTop : 0), tall = (logo || el).offsetHeight, wide = logo ? tall : panel.offsetWidth;
+      const at = up ? edge - tall : edge + head, shift = at - top - (logo ? logo.offsetTop : 0);
+      edge = up ? at - head - gap : at + tall + gap;
+      // A task that comes or goes changes the layout at once. The others glide from where they are seen to their new place,
+      // so their transition has to start there. A new one starts at its place.
+      const now = parseFloat(style.translate.split(' ')[1]) || 0, from = 'stood' in el ? el.stood + now - top + origin : shift;
+      el.stood = top - origin;
+      if (from !== now) {
+        el.style.transition = 'none';
+        el.style.setProperty('--shift', `${from}px`);
+        style.translate; // Reading it is what makes it count.
+        el.style.transition = '';
+      }
+      el.style.setProperty('--shift', `${shift}px`);
+      return [panel.offsetLeft + (side === 'right' ? panel.offsetWidth - wide : 0), at, wide, tall];
+    };
+    const resting = rows.filter(el => !el.matches('.head, .bottom')).map(stand);
+    panel.style.setProperty('--low', Math.abs(edge - start) / panel.offsetHeight); // The surface starts as high as that stack.
+    const cards = ended.map(stand);
+
+    // On a screen too low for everything, the far end is the one to see, because the newest card stands there.
+    if (!awake) main.scrollTop = up ? edge : edge - main.clientHeight;
+    const folds = settled && !body.contains('open'), whole = el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
+    const shown = boxes => boxes.map(([x, y, w, h]) => [x, y - main.scrollTop, w, h]);
+    const near = await invoke('fit', {
+      width, height, parts: shown(folds ? resting : [whole(panel)]), cards: shown(folds ? cards : ended.map(whole)),
     });
-    const whole = el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
-    const cards = [...$('ended').querySelectorAll('li:not(.gone)')].map(whole);
-    const parts = [...(settled && !body.contains('open') ? resting : [whole(panel)]), ...cards];
-    // On a screen too low for everything, that end is the one to see.
-    if (!awake) main.scrollTop = up ? main.scrollHeight : 0;
-    const near = await invoke('fit', { width, height, parts: parts.map(([x, y, w, h]) => [x, y - main.scrollTop, w, h]) });
     if (near.join() !== [side, end].join()) {
       [side, end] = near;
       body.toggle('left', side === 'left');
